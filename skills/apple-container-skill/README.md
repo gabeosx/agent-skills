@@ -12,19 +12,21 @@ npx skills add gabeosx/agent-skills --skill apple-container-skill
 
 Choose your agent when prompted. See the [repository installation guide](../../README.md#install-a-skill) for CLI requirements and installation scope.
 
-The supported runtime requires Apple silicon and macOS 26 or later. Install Apple's signed `container` release separately if needed. The agent checks the CLI and service versions, service status, and a smoke test before running the requested workload. The [skill instructions](SKILL.md) describe those checks and the security baseline through Apple Container 1.5.0.
+The supported runtime requires Apple silicon and macOS 26 or later. Install Apple's signed `container` release separately if needed. The [skill instructions](SKILL.md) explain how to check the installed CLI and service, select an Apple Container workflow, and verify the result. The release guidance covers Apple Container through 1.8.0.
 
 ## Workflows
 
 - Run disposable Linux shells and services with bind mounts, ports, images, registries, volumes, and networks.
 - Use Container Machines for persistent Linux workspaces, with image selection and host integration appropriate to the installed release.
-- Diagnose startup, DNS, socket access, networking, and image-build failures with the bundled diagnostic helper. It can pull and run an Alpine container and make DNS and ping requests; account for those effects before running it.
+- Diagnose startup, DNS, socket access, networking, and image-build failures with the bundled diagnostic helper. Its default checks report host, CLI, and service status. An explicit `--probe <trusted-alpine-image>` also pulls the image and tests guest DNS and HTTPS.
 - Choose isolation settings, SSH forwarding, environment passthrough, and cleanup scope explicitly. Release guidance distinguishes fixed defects from workarounds still needed on older runtimes.
-- Reclaim filesystem space with `container clean`, inspect configuration in `~/.config/container/config.toml`, and use experimental single-node Kubernetes when the task calls for it.
+- Reclaim filesystem space with `container clean`, inspect configuration in `~/.config/container/config.toml`, and use experimental local Kubernetes when the task calls for it.
 
 The [workflow guide](references/workflows.md), [command reference](references/commands.md), and [troubleshooting guide](references/troubleshooting.md) provide the procedures. Kubernetes is experimental; the skill covers its kubeconfig effects and teardown limits.
 
 ## Validation history
+
+The 1.4.0 skill release verified HTTP publishing, build context, and volume persistence with Apple Container 1.5.0 and 1.8.0 on arm64 macOS. The 1.8.0 run also verified peer networking, a DNS alias, and persistence across a machine restart. It used Apple's signed binaries and isolated runtime state. Experimental cluster guidance was updated against the tagged documentation. The live cluster check below applies to 1.5.0.
 
 The 1.1.0 skill release was validated on macOS 26.5 arm64 against an isolated signed and notarized Apple Container 1.2.0 payload. The 1.2.0 skill update preserves those live results and updates current guidance through Apple Container 1.4.1 using Apple's release history, tagged source, bundled skill, and staged CLI help without replacing the host runtime. The 1.3.0 skill update was validated live on macOS 27.0.1 arm64 against the signed Apple Container 1.5.0 installer (CLI and service both 1.5.0): the Alpine smoke test with DNS, an `ENTRYPOINT []` build-and-run, inside/outside port-publish checks, a stock `alpine:latest` Container Machine, and a full experimental k8s create/list/load-image/delete cycle all passed, and all test resources were removed afterward.
 

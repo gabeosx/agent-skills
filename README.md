@@ -44,7 +44,7 @@ Adding benchmarks and improving skills through comparable trials, independent ou
 
 ### 🍎 [Apple Container Skill](./skills/apple-container-skill)
 
-Running and troubleshooting Apple's `container` CLI on Apple silicon macOS: images, registries, networks, volumes, Container Machines, SSH forwarding, and experimental local Kubernetes. Guidance covers release differences and security fixes through 1.5.0.
+Running and troubleshooting Apple's `container` CLI on Apple silicon macOS: images, registries, networks, volumes, Container Machines, SSH forwarding, and experimental local Kubernetes. Guidance covers release differences and security fixes through Apple Container 1.8.0.
 
 ### 🛠️ [DevContainer Helper](./skills/devcontainer-helper)
 

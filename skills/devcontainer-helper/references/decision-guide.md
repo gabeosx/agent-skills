@@ -43,7 +43,7 @@ Do not use `:ubuntu`, `:latest`, or an assumed calendar-derived release. Source 
 3. Read the Feature documentation, options, dependencies, supported platforms, and source.
 4. Use the major Feature reference recommended by the current documentation; do not copy a major from this skill or memory.
 5. Generate and commit the Feature lockfile through the current CLI.
-6. Add Dependabot `devcontainers` version updates when the repository uses GitHub.
+6. Use Dependabot's `devcontainers` ecosystem when it fits the repository's update policy.
 
 Before using a third-party Feature, verify:
 

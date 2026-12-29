@@ -19,7 +19,7 @@ Validate the actual configuration and its intended runtime behavior. Do not repo
    devcontainer read-configuration --workspace-folder .
    ```
 
-6. Record `devcontainer --version`. Use 0.87.0+ for stable default lockfiles, 0.88.0+ for WSL Containers, and 0.89.0+ for the OCI authentication checks below.
+6. Record `devcontainer --version`. Use 0.87.0+ for stable default lockfiles, 0.88.0+ for WSL Containers, and 0.89.0+ for the OCI authentication checks below. The standalone CLI requires Node.js 22 or later starting with 0.92.0. Record editor and CLI versions separately.
 
 `read-configuration` may warn when it cannot extract image metadata from a new registry manifest shape even though the registry and builder can consume the image. Record the warning, inspect the registry manifest, and run the build; do not equate a metadata warning with either build success or build failure.
 
