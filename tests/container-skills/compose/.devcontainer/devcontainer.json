@@ -1,0 +1,11 @@
+{
+  // The workspace is mounted by Compose.
+  "name": "Compose Dev Container smoke test",
+  "dockerComposeFile": "compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "vscode",
+  "postCreateCommand": "printf 'created\\n' >> .skill-post-create",
+  "postStartCommand": "printf 'started\\n' >> .skill-post-start",
+  "waitFor": "postStartCommand"
+}

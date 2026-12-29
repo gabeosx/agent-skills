@@ -6,6 +6,8 @@ All notable skill changes are recorded in this file. Each skill is versioned ind
 
 ### Repository
 
+- Add reusable container skill fixtures for Apple Container, Docker Compose, the Dev Container CLI, and the VS Code Agents window. Keep the published repository free of generated logs, temporary editor profiles, and runtime state.
+
 - Add an offline UX Designer benchmark with fixed briefs, pinned browser verification, and blind independent grading. Preserve all tested skill snapshots and browser evidence. Add a booking label regression and two blind comparisons for rich controls.
 
 - Complete the skill-directory landing pages: all seven active skills now have human-facing READMEs. Keep directory links and emoji headings in the root catalog. Publish Natural Writing with a skill-specific tag and GitHub Release. Verify the 1.0.1 GitHub installation includes its README and matches all 14 tracked skill files; retain the readback and remove only task-owned validation resources.
@@ -43,6 +45,32 @@ All notable skill changes are recorded in this file. Each skill is versioned ind
 
 - Added canonical agent instructions and a dependency-free release-contract validator requiring every affected skill change to include an independent Semantic Version increment, a matching root changelog entry, relevant validation, and scoped cleanup evidence.
 - Required repository-only changes to be recorded without inventing unrelated skill version bumps, and documented the definition of done and release-tagging workflow.
+
+## apple-container-skill 1.4.0 - 2026-12-29
+
+### Changed
+
+- Clarify that `container run` and `container machine` use Apple's own macOS service, and retain the existing Docker backend when a project depends on Compose or the Docker API.
+- Replace the command catalog with tagged upstream references and workflows for builds, networking, machine boot, and persistent state. Update the release guidance through Apple Container 1.8.0, including DNS aliases and the experimental cluster command changes.
+- Make the diagnostic's default checks report host, CLI, and service status. The optional probe verifies image pull, guest DNS, and guest HTTPS separately.
+
+### Validation
+
+- Verify Apple Container 1.5.0 and isolated, signed 1.8.0 on arm64 macOS. Exercise build context, loopback HTTP, volume persistence, and diagnostics. On 1.8.0, verify custom-network peer access, embedded DNS aliases, and persistence across a Container Machine restart.
+- Check current experimental cluster commands against Apple's tagged documentation. The prior live cluster test applies to 1.5.0.
+
+## devcontainer-helper 1.2.0 - 2026-12-29
+
+### Changed
+
+- Preserve the project's existing client and configuration. Add focused troubleshooting for Compose service readiness, lifecycle timing, Dockerfile build context, and non-root workspace writes.
+- Simplify the image starter to a name and verified image. Explain the standalone CLI's Node.js requirement, frozen Feature locks, and the distinction between Feature updates and project-owned version options.
+- Add a short editor note for the experimental Apple Container engine in the VS Code Agents window, including the engine fallback and Compose limits.
+
+### Validation
+
+- Run image-based, Dockerfile, and PostgreSQL Compose fixtures with Dev Container CLI 0.93.0. Verify non-root writes, Feature installation, rejection of lockfile drift, hook timing, and database persistence.
+- Verify the Apple engine selection, container ID, Feature, and creation hook in the VS Code 1.151.1 fixture. The agent prompt requires GitHub sign-in, so the in-container checks used Apple CLI exec. Compose 5.5.0 reproduced a Bake error. The Compose fixture passed with the regular Compose 2.40.3 builder.
 
 ## ux-designer 2.0.0 - 2026-11-21
 

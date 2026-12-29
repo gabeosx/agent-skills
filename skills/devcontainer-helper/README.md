@@ -36,4 +36,5 @@ Validation covers resolved configuration, image builds, lockfile behavior, start
 - [Decision guide](references/decision-guide.md): source selection and environment shape.
 - [Configuration guide](references/configuration.md): lifecycle placement, current configuration shapes, and Codespaces differences.
 - [Validation guide](references/validation.md): checks, failure handling, and cleanup.
-- [Image-based starter](assets/devcontainer-template.json): use after choosing the environment shape, replacing every placeholder before delivery.
+- [Troubleshooting examples](references/workflows.md) for build context, permissions, service readiness, and validation.
+- [Image-based starter](assets/devcontainer-template.json) with placeholders for the project name and verified image. Replace both before using it.

@@ -1,0 +1,12 @@
+{
+  "name": "Apple engine smoke test",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04@sha256:d94c97dd9cacf183d0a6fd12a8e87b526e9e928307674ae9c94139139c0c6eae",
+  "remoteUser": "vscode",
+  "features": {
+    "ghcr.io/devcontainers/features/node:2.1.2": {
+      "version": "22.22.0"
+    }
+  },
+  "postCreateCommand": "printf 'created\\n' > .skill-post-create",
+  "waitFor": "postCreateCommand"
+}

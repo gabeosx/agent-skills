@@ -1,419 +1,68 @@
-# Apple Container Workflows
+# Apple Container workflows
 
-Use this file when the user asks "how should I do X with Apple Container?" Prefer these workflows over raw command guessing.
+Use the project's existing tags and a task-specific name for new resources. Pin a trusted image by digest when a reproducible check matters.
 
-## Install Or Upgrade
+## Run a tool against a project
 
-1. Verify host eligibility:
-   ```bash
-   sw_vers
-   uname -m
-   ```
-   Apple silicon (`arm64`) is required. Treat macOS 26+ as the supported target; older macOS releases are unsupported.
-
-2. Install:
-   - Preferred documented path: download Apple's signed installer package from the `apple/container` GitHub releases page and install it.
-   - Homebrew can be used when the user prefers it:
-     ```bash
-     brew install container
-     ```
-
-3. Start and verify:
-   ```bash
-   container system start
-   container system status
-   container --version
-   container system version
-   ```
-
-   Compare the CLI and running service versions with the current signed release. Upgrade before working around defects fixed upstream. Version 1.3 removed registry `--scheme auto` and relaxed machine path restrictions. Versions 1.3.1 and 1.4.1 fixed path traversal, host-file access, registry credential handling, crafted image/layout, and unchecked-identifier defects. Version 1.5.0 sanitizes guest-supplied kubeconfig values and fixes egress loss after localhost DNS changes, dropped build-context files under a symlinked ancestor, and commands not running when the image entrypoint is empty. As of October 2026, use 1.5.0 or newer for untrusted OCI inputs or experimental Kubernetes.
-
-4. Upgrade:
-   ```bash
-   container system stop
-   /usr/local/bin/update-container.sh
-   container system start
-   ```
-
-5. Uninstall only when asked:
-   ```bash
-   /usr/local/bin/uninstall-container.sh -k
-   /usr/local/bin/uninstall-container.sh -d
-   ```
-
-Ask before privileged installer, DNS, update, or uninstall steps.
-
-## Disposable Linux Shell
-
-Use ordinary containers for throwaway Linux commands and isolated project shells:
+Mount just the project. Use a read-only mount for inspection and a writable one when the tool must edit files.
 
 ```bash
-container run --rm -it \
-  -v "$PWD:/work" \
-  -w /work \
-  docker.io/library/ubuntu:24.04 \
-  bash
+container run --rm -v "$PWD:/work:ro" -w /work docker.io/library/alpine:3.22 \
+  sh -c 'uname -m; ls -la'
 ```
 
-For one-shot checks:
+Use a noninteractive command for scripts and automation. Add `-it` for a human terminal. If private Git access is required, consider scoped SSH agent forwarding for a trusted workload. Avoid copying private keys into an image or workspace.
+
+## Build and publish an app locally
+
+Run from the intended build context. If both a Dockerfile and Containerfile exist, select the intended file explicitly. In a monorepo, check which paths the Dockerfile copies and which paths the ignore file excludes.
 
 ```bash
-container run --rm -v "$PWD:/work" -w /work docker.io/library/alpine:latest sh -lc 'uname -a; ls -la'
+container build -f Dockerfile -t local/project:dev .
+container run --rm -d --name project-dev -p 127.0.0.1:8080:8080 local/project:dev
+curl --fail --show-error http://127.0.0.1:8080/
+container stop project-dev
 ```
 
-Use `--ssh` for private Git access instead of copying keys:
+This example assumes the app listens on guest port 8080. Check the body or health data to confirm a real response from this app. For a short fixture, poll readiness with a deadline. Use a BuildKit secret mount for build credentials. Registry login and build secrets solve different problems.
+
+A builder may remain running for reuse. If cache or resource use is a problem, inspect the active builder and its ownership before stopping, recreating, or deleting it.
+
+## Keep the data that needs to survive
+
+Bind-mount source when the Mac and Linux tools should see the same files. Use a named volume for database data, caches, or dependency trees that should stay in Linux. A bind mount can hide files the image already contains at its target path.
+
+Verify volume persistence by writing a marker, removing the first container, and reading the marker in a second container with the same named volume. Use distinct volumes for concurrent tests. Some database images want a subdirectory within a fresh volume, such as a `PGDATA` path below the mount, because the volume root can contain `lost+found`.
+
+## Start a machine that can boot
+
+Use a trusted image with a working `/sbin/init` and the user setup tools listed by Apple. Start from the requested distro. Plain Alpine 3.22 can run commands with its packaged init on 1.8.0. For its OpenRC runlevels and services, add OpenRC and keep the packaged `/sbin/init`. For Ubuntu or Debian, start from Apple's systemd-ready example and verify the exact image you build.
 
 ```bash
-container run --rm -it --ssh -v "$PWD:/work" -w /work docker.io/library/ubuntu:24.04 bash
+container machine create --name project-dev --home-mount none --cpus 2 --memory 2G \
+  local/project-machine:dev
+container machine run -n project-dev -- sh -c 'id; printf "%s\n" "$HOME"; pwd'
+container machine stop project-dev
 ```
 
-Treat environment inheritance as an explicit decision:
+The Linux home normally lives under `/home/<user>`. When a host home is mounted it appears at `/Users/<user>`, and the starting directory can follow the host directory. Use the Linux home for a persistence marker and read it after stopping and running the named machine again. Keep scripted runs free of `-i` when the enclosing script reads from stdin. If an older CLI reports “Operation not supported by device” through a pipe, retry from a terminal before diagnosing guest boot. Machine configuration changes may take effect on the next boot. Deleting a machine also deletes its persistent root filesystem.
 
-```bash
-# Reproducible value; preferred when the value is not secret.
-container run --rm -e APP_ENV=development local/app:dev
+For a test involving a host with a loaded SSH agent, use an isolated host or ensure the machine launch does not inherit an agent socket. `--home-mount none` only controls the home mount. [Machine image requirements and host integration](https://github.com/apple/container/blob/1.8.0/docs/container-machine.md)
 
-# Intentional host passthrough; use only when that coupling is desired.
-container run --rm -e SSH_AUTH_SOCK local/app:dev
-```
+## Connect private dependencies or sockets
 
-Apple Container 1.2 stops a bare environment name embedded in an image from silently reading the host value. Explicit `-e NAME` and bare names in an env file still request host passthrough. Use a secrets facility instead of command-line values for credentials.
+Keep registry credentials in the runtime's credential store. The default registry scheme is HTTPS. Use explicit HTTP only for a trusted local registry that requires it. For private build dependencies, prefer a secret mount or a trusted, narrowly scoped SSH agent connection using the options supported by the installed builder.
 
-## Build And Run An Image
+A socket that already exists on the Mac goes into a container as a bind mount. Use `--publish-socket` in the opposite direction, when a guest process creates the socket and the Mac needs to reach it. Test with the actual non-root client and check permissions on both endpoints. Keep Docker engine sockets out of workloads that do not need Docker API access.
 
-```bash
-container build --progress plain -t local/app:dev .
-container run --rm -p 8080:8080 local/app:dev
-```
+Use `-e NAME=value` or an explicit environment file for reproducible setup. A bare `-e NAME` intentionally inherits from the Mac. Keep the runtime's default masked paths, read-only paths, and kernel isolation settings unless the task requires a reviewed change.
 
-For resource-heavy builds, tune the builder before building:
+## Reclaim space from a running container
 
-```bash
-container builder stop
-container builder delete
-container builder start --cpus 8 --memory 16G
-```
+Use `container clean <name>` for a specific running container when its filesystem or attached named volumes retain unused blocks. Check the container's storage first and after cleanup. Stop or delete resources by name when appropriate for the task. Keep unrelated images, volumes, and builder state out of cleanup.
 
-If the project has both `Dockerfile` and `Containerfile`, pass `-f` explicitly. Use `--secret` for build secrets rather than putting tokens in Dockerfile layers. For a private Git dependency, forward the agent rather than copying a private key into the context:
+## Use an experimental local Kubernetes cluster
 
-```bash
-container build --ssh default -t local/app:dev .
-```
+Check the installed CLI before translating a command from an earlier release. Apple Container 1.5 uses `container k8s`. The 1.8 command reference uses `container cluster` and supports local workers. Use a disposable, named cluster. Creation and deletion can update the host kubeconfig, so check the current context and direct `kubectl` checks to the intended cluster.
 
-`container build` starts a BuildKit builder container. For normal development, leave it alone. For validation tasks that must leave no runtime processes, finish with:
-
-```bash
-container builder stop
-container builder delete
-```
-
-## Long-Running Service
-
-```bash
-container run -d --name app -p 127.0.0.1:3000:3000 -v "$PWD:/work" -w /work local/app:dev
-container logs -f app
-curl http://127.0.0.1:3000
-container stop app
-container delete app
-```
-
-If the port mapping fails, first check that the application listens on `0.0.0.0` inside the container, not only `127.0.0.1`.
-
-For shutdown behavior, put `STOPSIGNAL` in the Dockerfile when every deployment of the image needs the same signal. For a one-off operator choice, use `container stop -s SIGNAL app`. Do not suggest `container run --stop-signal`; through 1.5.0 the CLI does not expose that option.
-
-Add experimental path isolation only when the installed help exposes it:
-
-```bash
-container run --rm \
-  --masked-path /proc/acpi \
-  --read-only-path /proc/bus \
-  docker.io/library/alpine:latest true
-```
-
-These flags add restrictions. The special value `NONE` clears the runtime's defaults, so require explicit approval before using it.
-
-## Unix Socket Integration
-
-Choose the mechanism from the direction in which the socket is created:
-
-- Host creates the socket, container connects: bind-mount the existing socket with `-v`.
-- Container creates the socket, host connects: publish it with `--publish-socket`.
-
-Host-created socket:
-
-```bash
-container run --rm \
-  -v /absolute/host/service.sock:/run/service.sock \
-  local/client:dev
-```
-
-Container-created socket:
-
-```bash
-container run --rm \
-  --publish-socket /absolute/host/service.sock:/run/service.sock \
-  local/server:dev
-```
-
-Use absolute host paths and verify the socket exists on the creating side before testing the client. When either side is non-root, inspect numeric UID/GID and mode on both paths; Apple Container 1.1 fixed a runtime defect that otherwise blocked non-root access to mounted sockets.
-
-## Volumes
-
-Use bind mounts for project source and named volumes for caches or service data:
-
-```bash
-container volume create node-cache
-container run --rm -it \
-  -v "$PWD:/work" \
-  --mount type=volume,source=node-cache,target=/root/.npm \
-  -w /work \
-  local/project-dev:latest
-```
-
-Anonymous volumes are not automatically removed by `--rm`; clean them manually when they are no longer needed.
-
-Treat named volumes as single-attachment unless tested for the specific workload. Avoid attaching the same named volume to multiple running containers during diagnostics; use separate volumes when comparing default-network and custom-network behavior.
-
-For database images, avoid initializing directly at a new volume root if the service dislikes `lost+found`. Prefer a subdirectory such as `PGDATA=/var/lib/postgresql/data/pgdata`.
-
-## Networks And DNS
-
-Create custom networks for isolation or subnet conflicts on macOS 26+:
-
-```bash
-container network create --subnet 192.168.105.0/24 devnet
-container run --rm --network devnet docker.io/library/alpine:latest sh -lc 'ip route; nslookup github.com'
-container network inspect devnet
-```
-
-Configure host-side container name resolution:
-
-```bash
-sudo container system dns create test
-```
-
-Then set the default DNS domain in `~/.config/container/config.toml`:
-
-```toml
-[dns]
-domain = "test"
-```
-
-Restart after config edits:
-
-```bash
-container system stop
-container system start
-```
-
-## Access Host Services From Containers
-
-Do not assume Docker's host alias works. Configure a localhost domain:
-
-```bash
-sudo container system dns create host.container.internal --localhost 203.0.113.113
-container run --rm alpine/curl curl http://host.container.internal:8000
-```
-
-Choose an address unlikely to collide, such as a documentation range address (`192.0.2.0/24`, `198.51.100.0/24`, or `203.0.113.0/24`) or an unused private range. The host service must be reachable on the host loopback. This feature can disable Private Relay, and packet-filter rules may need recreation after restart.
-
-## Registry Auth And Image Transfer
-
-```bash
-container registry login ghcr.io
-container build -t ghcr.io/OWNER/IMAGE:tag .
-container image push ghcr.io/OWNER/IMAGE:tag
-container image save -o image.tar ghcr.io/OWNER/IMAGE:tag
-container image load -i image.tar
-```
-
-Use `--password-stdin` or interactive login for secrets. Do not put tokens directly in shell history.
-
-HTTPS is the registry default. Current releases accept only `--scheme https` or `--scheme http`; the latter is appropriate only for a deliberately trusted local registry. Do not carry forward old `--scheme auto` examples.
-
-## Persistent Container Machines
-
-Use machines when the user wants a reusable Linux workspace rather than a single application container.
-
-```bash
-container machine create docker.io/library/alpine:latest --name dev --set-default --cpus 4 --memory 8G --home-mount rw
-container machine run -n dev -- uname -a
-container machine run -n dev -- /bin/sh -c 'whoami; pwd; echo "$HOME"'
-container machine stop dev
-```
-
-Operational rules:
-
-- `container machine run` boots the machine if needed.
-- `container machine set` changes boot config on disk; stop and restart for changes to take effect.
-- `container machine rm` deletes the machine and its persistent root filesystem.
-- Use `home-mount=ro` when read access to host files is enough.
-- Use `home-mount=none` for stronger isolation from host home files.
-- Machine names must start/end with a lowercase letter or digit and use lowercase letters, digits, and hyphens.
-
-Path model:
-
-- The Linux user's `$HOME` is `/home/<user>`.
-- The macOS home is mounted at `/Users/<user>` when home mounting is enabled.
-- If host `$PWD` is under the mounted home, `container machine run` may start in that same `/Users/<user>/...` path.
-
-Machine images:
-
-- A machine image must contain `/sbin/init`. On Apple Container 1.3+, first try the requested standard image when it satisfies that contract; Apple's current quickstart uses `alpine:latest` directly.
-- On 1.2-era runtimes, plain Alpine could fail with missing `/sbin/openrc`, and runtime path restrictions could force a custom image. Upgrade before preserving that workaround on current releases.
-- When `/sbin/init` is absent, or the workflow needs managed system services, derive a machine-capable image from the requested distro rather than silently switching distributions.
-- For Alpine service workflows, one reliable derived image uses OpenRC:
-  ```dockerfile
-  FROM docker.io/library/alpine:3.22
-  RUN apk add --no-cache openrc openrc-init shadow sudo bash busybox-extras iproute2 curl coreutils
-  RUN rc-update add local default || true
-  CMD ["/sbin/openrc-init"]
-  ```
-- For Ubuntu/Debian, build an image that includes `/sbin/init`, systemd, and required service setup.
-- Name derived images clearly, for example `local/alpine-machine:3.22` or `local/ubuntu-machine:24.04`, so agents do not confuse them with upstream app images.
-
-Command invocation:
-
-- Run the first machine command from a real host terminal. Initial user provisioning can require a PTY; a first command launched from a headless runner may fail with `Operation not supported by device`. Once initialization succeeds, ordinary non-interactive commands work without `-i`.
-- In scripts, use `--` before the executable to stop CLI option parsing:
-  ```bash
-  container machine run -n dev -- whoami
-  container machine run -n dev -- /bin/sh -c 'whoami; pwd; echo "$HOME"'
-  ```
-- Avoid `-i` in heredoc-driven or non-interactive validation scripts; it can consume the rest of the script from stdin.
-- If host `$PWD` is under your mounted macOS home, `pwd` may print a `/Users/<user>/...` path while `$HOME` remains `/home/<user>`.
-
-For automation that can never allocate a first-run PTY, prefer `container run` unless the workflow truly needs machine persistence or init services. If machine semantics are required, make PTY-backed initialization an explicit provisioning step and verify a later headless command before relying on the environment.
-
-## Reclaim Container Filesystem Space
-
-`container clean` reclaims unused root-filesystem space and unused space in named volume mounts for specifically named running containers:
-
-```bash
-container clean app worker
-```
-
-Inspect the targets first. This is scoped reclamation, not a global prune command, and it requires the containers to be running.
-
-## Experimental Local Kubernetes
-
-Use `container k8s` only for a disposable single-node local cluster. It is experimental and updates kubeconfig state, so name the cluster explicitly and include teardown in the plan:
-
-```bash
-container k8s create --name local
-container k8s load-image --name local local/app:dev
-container k8s write-config --name local
-kubectl --context local get nodes
-container k8s delete --name local
-```
-
-Prefer this over hand-rolling a cluster only when the user actually needs Kubernetes APIs locally; for a single app, plain `container run` is simpler and easier to clean up. Pass `--cni <path>` on create only when the user provides a custom CNI manifest. There is no `container k8s start` in 1.5.0, so restart a stopped cluster by deleting and recreating it; delete also removes the cluster's kubeconfig entry (verified on 1.5.0, where create wrote `~/.kube/config`, `kubectl get nodes` reported Ready, and `load-image` imported a local image). On 1.4.1 or older, do not use this workflow with untrusted node images because guest kubeconfig values were not sanitized before merging. Check `container k8s --help` on the installed version before scripting exact flags. Do not present this as production or multi-node Kubernetes. There is no `container compose`; translate a simple trusted stack into explicit lifecycle commands or keep a Compose-capable runtime.
-
-## Custom Kernel Arguments
-
-Use `--kernel-arg` only when the requested behavior belongs to the Linux kernel—for example, validating an LSM setting or reproducing a kernel boot issue. It is repeatable and applies to `run`/`create`; it is not an application environment mechanism.
-
-```bash
-container run --rm \
-  --kernel-arg acme_debug=enabled \
-  docker.io/library/alpine:latest \
-  cat /proc/cmdline
-```
-
-Always verify `/proc/cmdline`; do not assume a duplicate key replaced every runtime default. Treat changes to `lsm`, module policy, panic behavior, or other security/reliability controls as privileged design decisions that require justification and user approval.
-
-Nested virtualization:
-
-```bash
-container machine create --virtualization --kernel /path/to/vmlinux-kvm --name kvm-dev alpine:latest
-container machine run -n kvm-dev -- ls -l /dev/kvm
-```
-
-Requirements: Apple Silicon M3 or later, supported macOS 26 or later, and a Linux kernel with `CONFIG_KVM=y`. Clear a custom kernel override with:
-
-```bash
-container machine set -n kvm-dev kernel=
-```
-
-## VS Code Remote SSH With A Machine
-
-Use this only when the user wants a persistent IDE target.
-
-1. Create or build a machine image with SSH server support.
-2. Create the machine and DNS domain:
-   ```bash
-   sudo container system dns create machine
-   container machine create --set-default --name ubuntu ubuntu-machine:latest
-   ```
-3. Set a password or suitable SSH auth inside the machine:
-   ```bash
-   container machine run -it sudo passwd "$(whoami)"
-   ```
-4. Add SSH config only after asking:
-   ```sshconfig
-   Host ubuntu.machine
-     HostName ubuntu.machine
-     ForwardAgent yes
-     UserKnownHostsFile /dev/null
-   ```
-5. Connect from VS Code Remote SSH and open the project path under `/Users/<user>/...`.
-
-## Persistent Defaults
-
-Edit `~/.config/container/config.toml`; then restart services. Example:
-
-```toml
-[build]
-cpus = 4
-memory = "8gb"
-rosetta = false
-
-[container]
-cpus = 4
-memory = "2gb"
-
-[machine]
-cpus = 6
-memory = "12gb"
-homeMount = "ro"
-
-[network]
-subnet = "192.168.100.0/24"
-subnetv6 = "fd00:abcd::/64"
-
-[registry]
-domain = "docker.io"
-```
-
-`[machine]` defaults affect newly created machines only. Use `container machine set` for existing machines.
-
-## Cleanup
-
-Inspect before deleting:
-
-```bash
-container list --all
-container image list
-container volume list
-container network list
-container machine ls
-container k8s list
-container system df
-```
-
-Only prune globally after explicit user approval:
-
-```bash
-container prune
-container image prune
-container volume prune
-container network prune
-```
-
-For task-scoped validation, also check and stop/delete the builder if the task started a build and the user asked for no runtime remnants:
-
-```bash
-container builder status
-container builder stop
-container builder delete
-```
+Follow the matching upstream image workflow. Apple Container 1.7.1 removed `load-image` and added `--shared-image-store` as an option on `container cluster create`. Check the cluster plugin's own lifecycle commands and verify teardown removed the intended kubeconfig entry. Older clusters may not appear in the current plugin's cluster list. [1.7.1 release notes](https://github.com/apple/container/releases/tag/1.7.1) · [1.8.0 cluster command reference](https://github.com/apple/container/blob/1.8.0/docs/command-reference.md#container-cluster-management)
